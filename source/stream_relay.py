@@ -3,7 +3,7 @@
 Never changes system routes/DNS. Never logs payloads, tokens or media keys.
 """
 import asyncio
-from contextlib import AsyncExitStack,suppress
+from contextlib import AsyncExitStack,asynccontextmanager,suppress
 import hmac
 import ipaddress
 import json
@@ -20,10 +20,13 @@ from urllib.parse import parse_qs,urlsplit,quote
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed,ProxyError
+from python_socks.async_.asyncio import Proxy
+from python_socks import ProxyError as SocksProxyError
 
 from configuration import BASE,CORE,local_settings
 from socks_udp import SocksUDP,DatagramFlowControl,configure_datagram_socket,create_loopback_endpoint
 from rtp_diagnostics import Sequences
+from tunnel_dns import TunnelDNS
 
 HOST=re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.discord\.media\Z')
 GATEWAY_HOST=re.compile(r'gateway(?:-[a-z0-9]+)*\.discord\.gg\Z')
@@ -314,8 +317,8 @@ class StreamSession:
         self.inactive=asyncio.Event();self.inactive.set()
 
 class Relay:
-    def __init__(self,settings,core=None,connector=connect,media_factory=MediaBridge.create,owner_pid=None,clock=None):
-        self.settings=settings;self.core=core or Core(settings);self.connector=connector;self.media_factory=media_factory
+    def __init__(self,settings,core=None,connector=None,media_factory=MediaBridge.create,owner_pid=None,clock=None):
+        self.settings=settings;self.core=core or Core(settings);self.connector=connector or self.connect_control;self.media_factory=media_factory
         self.sessions={};self.stopping=False
         self.gateway_clients=set()
         self.stats={'openedControls':0,'activeControls':0,'controlUpBytes':0,'controlDownBytes':0,
@@ -329,6 +332,7 @@ class Relay:
         self.stats.update(activeGatewayControls=0,openedGatewayControls=0,gatewayConnectMs=None,
             gatewayUpBytes=0,gatewayDownBytes=0,gatewayRetries=0)
         self.events=[]
+        self.dns=TunnelDNS(settings,stats=self.stats,note=self.note)
         self.last_control=time.monotonic()
         self.warm_lock=asyncio.Lock();self.warmed_at=None;self.warmup_ms=None
         self.owner_pid=owner_pid;self.generation=0;self.recovery_lock=asyncio.Lock()
@@ -341,23 +345,8 @@ class Relay:
         self.events.append({'at':time.time(),'event':event,**details})
         del self.events[:-64]
     async def check_tunnel(self):
-        await self.core.ensure();socks=None
-        try:
-            config=json.loads((BASE/'private-core.json').read_text())
-            dns=config['dns']['servers'][0]['server'];transaction=secrets.token_bytes(2)
-            query=transaction+b'\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00'+b'\x07discord\x03com\x00\x00\x01\x00\x01'
-            socks=await asyncio.wait_for(SocksUDP.create(self.settings['socksPort'],'discord-stream',self.settings['nonce']),3)
-            for attempt in range(2):
-                await socks.send((dns,53),query)
-                deadline=time.monotonic()+2
-                while time.monotonic()<deadline:
-                    try:source,response=await asyncio.wait_for(socks.receive(),max(.001,deadline-time.monotonic()))
-                    except ValueError:continue
-                    except asyncio.TimeoutError:break
-                    if source==(dns,53) and response[:2]==transaction and len(response)>=12 and response[2]&128:return
-            raise TimeoutError('TunnelDNSProbeTimeout')
-        finally:
-            if socks:await socks.close()
+        await self.core.ensure()
+        await self.dns.resolve('discord.com')
     async def verify_tunnel(self):
         generation=self.generation
         try:await asyncio.wait_for(self.check_tunnel(),8)
@@ -443,7 +432,7 @@ class Relay:
         except RuntimeError:loop=None
         event_loop='selector' if isinstance(loop,asyncio.SelectorEventLoop) else 'proactor' if type(loop).__name__=='ProactorEventLoop' else 'other'
         return {'service':'DiscordStreamTunnel','protocolVersion':1,'pid':os.getpid(),'ownerPID':self.owner_pid,'configurationReady':(BASE/'private-core.json').exists(),'coreRunning':self.core.running,
-            'version':VERSION,'buildRevision':'stream-only-multiscreen-20261119','warmupMs':self.warmup_ms,
+            'version':VERSION,'buildRevision':'tunnel-dns-fallback-20261206','warmupMs':self.warmup_ms,
             'eventLoop':event_loop,'localMediaTransport':self.settings.get('mediaTransport','udp'),
             'keepWarm':bool(self.owner_pid),'lastWarmupAgeSeconds':None if self.warmed_at is None else round(time.monotonic()-self.warmed_at,1),
             'stopping':self.stopping,'coreGeneration':self.generation,
@@ -552,6 +541,29 @@ class Relay:
                 frame=json.dumps(message,separators=(',',':'))
             await client.send(frame)
             self.stats['controlDownBytes']+=len(frame.encode() if isinstance(frame,str) else frame)
+    @asynccontextmanager
+    async def connect_control(self,target,**options):
+        # Resolve inside WireGuard, then pass an already-proxied socket. The
+        # original URI still supplies Host, SNI and certificate verification.
+        # Never ask the OS resolver or retry a control on the direct route.
+        if not (valid_target(target) or valid_gateway_target(target)):
+            raise ValueError('InvalidControlTarget')
+        uri=urlsplit(target);proxy=Proxy.from_url(options.pop('proxy').replace('socks5h://','socks5://',1))
+        addresses=await self.dns.resolve(uri.hostname)
+        sock=None
+        try:
+            for address in addresses:
+                try:
+                    sock=await proxy.connect(dest_host=address,dest_port=uri.port or 443,timeout=5)
+                    break
+                except (OSError,SocksProxyError):
+                    continue
+            if sock is None:raise ConnectionError('TunnelControlUnavailable')
+            async with connect(target,sock=sock,proxy=None,**options) as upstream:
+                yield upstream
+        finally:
+            if sock is not None:sock.close()
+
     async def open_control(self,target,client,stack,gateway=False):
         # Retry only the handshake, before forwarding any application frame.
         # Once connected, Discord owns Identify/Resume and all heartbeat state.
@@ -560,9 +572,9 @@ class Relay:
         try:
             for attempt in range(2):
                 proxy=f"socks5h://discord-stream:{quote(self.settings['nonce'],safe='')}@127.0.0.1:{self.settings['socksPort']}"
-                opening=asyncio.create_task(stack.enter_async_context(self.connector(target,proxy=proxy,origin='https://discord.com',
+                opening=asyncio.ensure_future(asyncio.wait_for(stack.enter_async_context(self.connector(target,proxy=proxy,origin='https://discord.com',
                     compression=None,ping_interval=None,open_timeout=max(.001,deadline-self.clock()),close_timeout=2,
-                    max_size=8*1024*1024 if gateway else 1048576,max_queue=4 if gateway else 16)))
+                    max_size=8*1024*1024 if gateway else 1048576,max_queue=4 if gateway else 16)),max(.001,deadline-self.clock())))
                 try:
                     done,_=await asyncio.wait((opening,closed),return_when=asyncio.FIRST_COMPLETED)
                     if closed in done:return None

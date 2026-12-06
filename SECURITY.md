@@ -93,6 +93,13 @@ e publique ambos os manifestos usando a chave Ed25519 existente.
 
 ## Dados e rede
 
+A partir da 1.5.11, se o DNS configurado no perfil Proton falhar, a resolução
+dos servidores de controle tenta Cloudflare (`1.1.1.1`) e Quad9 (`9.9.9.9`).
+Essas consultas também percorrem o WireGuard; os provedores alternativos
+recebem a consulta a partir do túnel. Não se consulta o DNS do sistema nem se
+abre o controle diretamente. Consultas e respostas não são gravadas, e o
+certificado TLS continua sendo verificado para o domínio original do Discord.
+
 Não há telemetria do projeto. A instalação baixa o núcleo oficial do GitHub,
 e os atualizadores consultam releases públicas. O túnel usa a configuração
 Proton escolhida pelo usuário para o controle e a mídia de compartilhamento

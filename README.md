@@ -47,8 +47,8 @@ existente sem pedir novamente o `.conf`.
 Flatpak e Snap não são cobertos.
 
 ```sh
-tar -xzf DiscordStreamTunnel-1.5.10-linux.tar.gz
-cd DiscordStreamTunnel-1.5.10-linux
+tar -xzf DiscordStreamTunnel-1.5.11-linux.tar.gz
+cd DiscordStreamTunnel-1.5.11-linux
 sh instalar.sh
 ```
 
@@ -59,6 +59,33 @@ com seu usuário normal. Instale Vencord pelas [instruções oficiais](https://v
 No Linux, a interface gráfica é opcional: instale `python3-tk` (Ubuntu) ou
 `tk` (CachyOS/Arch) e execute `python3 source/app.py --gui` dentro da pasta
 extraída. A instalação por terminal continua funcionando sem Tk.
+
+## O que mudou na 1.5.11
+
+- Corrige telas pretas com “transmissão desconectada” quando o DNS do perfil
+  Proton deixa de responder, embora o WireGuard ainda transporte dados.
+  O controle das telas agora resolve o servidor dentro do túnel, com espera
+  limitada e alternativas Cloudflare (`1.1.1.1`) e Quad9 (`9.9.9.9`) somente
+  se a consulta ao DNS configurado falhar. As alternativas também passam
+  pelo WireGuard; o DNS do sistema e a conexão direta não são usados.
+- Mantém o endereço original do Discord na verificação do certificado TLS,
+  SNI e Host, conectando o socket SOCKS ao endereço numérico resolvido.
+  A consulta e a conexão compartilham o limite total de abertura de 15 segundos.
+- A verificação de saúde usa as mesmas alternativas. Uma falha isolada do DNS
+  Proton não reinicia repetidamente um túnel que continua funcionando.
+  **Verificar** inclui `dnsQueries`, `dnsFailures` e `dnsFallbacks`, sem registrar
+  consultas, respostas ou credenciais.
+
+Na investigação de 06/12/2026, o DNS configurado não respondeu, enquanto duas
+alternativas responderam pelo mesmo WireGuard. Com a correção, dois servidores
+reais de transmissão completaram TLS e enviaram HELLO (opcode 8). Esse teste
+não enviou Identify nem mídia e não equivale à validação de uma chamada completa.
+
+A atualização assinada preserva o `.conf` e as preferências existentes. Use
+**Reiniciar e aplicar** no aviso ou feche e abra completamente o Discord para
+carregar a nova versão. Para instalação manual, use o pacote **1.5.11** e
+**Reparar**. Se todos os resolvedores ou o próprio túnel falharem, a transmissão
+continua indisponível; a integração não troca para a conexão direta.
 
 ## O que mudou na 1.5.10
 

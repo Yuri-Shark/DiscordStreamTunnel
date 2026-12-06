@@ -6,7 +6,7 @@ import sys
 import time
 
 
-NUMBERS={'updatedAt','warmupMs','lastWarmupAgeSeconds','coreGeneration','activeControls','mediaBridges',
+NUMBERS={'dnsQueries','dnsFailures','dnsFallbacks','updatedAt','warmupMs','lastWarmupAgeSeconds','coreGeneration','activeControls','mediaBridges',
     'openedControls','controlUpBytes','controlDownBytes','udpUpBytes','udpDownBytes','udpUpPackets','udpDownPackets',
     'udpQueueDrops','udpReceiveQueueDrops','udpMalformedPackets','udpDiscoveryRetries','udpDiscoveryRenewals','controlRetries',
     'mediaStartupTimeouts','mediaResets','mediaReleases','coreRestarts','lastUdpDownAt','lastTunnelCheckAt',
@@ -15,7 +15,7 @@ NUMBERS={'updatedAt','warmupMs','lastWarmupAgeSeconds','coreGeneration','activeC
     'localMediaSendBackpressure','localMediaSendTimeouts'}
 FLAGS={'configurationReady','coreRunning','stopping','keepWarm','tunnelReachable','tunnelGateway'}
 STREAM_FLAGS={'active','controlConnected','mediaAllocated','localPeerSeen','udpSent','udpReceived'}
-EVENTS={'warmup-ok','warmup-failed','tunnel-probe-failed','tunnel-probe-ok','core-restart','core-restart-failed',
+EVENTS={'dns-fallback','warmup-ok','warmup-failed','tunnel-probe-failed','tunnel-probe-ok','core-restart','core-restart-failed',
     'media-reset','media-release','control-open','control-close','control-error','control-retry','media-startup-timeout',
     'media-transport-closed','media-resume-missing','media-path-timeout','media-path-changed','recovery-error','status-write-error','gateway-open','gateway-close','gateway-error','gateway-retry'}
 
