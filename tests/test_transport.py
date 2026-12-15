@@ -349,6 +349,50 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError): ready_target(json.dumps({'op':2,'d':{'ip':host,'port':50000}}))
         with self.assertRaises(ValueError): unpack_packet(b'\0\0\1\1'+b'\0'*6)
 
+    def test_channel_scoped_control_targets_preserve_restrictions(self):
+        for version in (8,9,10):
+            for path in ('/12345678901234567/','/1234567890123456789/','/12345678901234567890/'):
+                target=f'wss://snam.discord.media:443{path}?v={version}'
+                with self.subTest(target=target):
+                    self.assertTrue(valid_target(target))
+                    request='/relay?'+urlencode({'nonce':'synthetic','target':target,'sid':'a'*32})
+                    self.assertEqual(request_details(request,'synthetic'),(target,'a'*32))
+        for path in ('/channel/','/1234567890123456/','/123456789012345678901/',
+                     '/1234567890123456789','//1234567890123456789/',
+                     '/1234567890123456789/extra/','/%31'+'2'*18+'/',
+                     '/１２３４５６７８９０１２３４５６７８９/'):
+            with self.subTest(path=path):
+                self.assertFalse(valid_target(f'wss://snam.discord.media{path}?v=10'))
+        target='wss://snam.discord.media/1234567890123456789/?v=10'
+        for invalid in (target+'&token=unexpected',target+'&extra=',target+'&v=9',target+'#fragment',
+                        target.replace('wss:','ws:'),target.replace('.media/','.media:22/'),
+                        target.replace('snam.discord.media','snam.discord.media.evil.test'),
+                        target.replace('wss://','wss://user:secret@')):
+            with self.subTest(invalid=invalid):
+                self.assertFalse(valid_target(invalid))
+
+    async def test_channel_scoped_control_reaches_upstream_with_path_and_binary_intact(self):
+        target='wss://snam.discord.media:443/1234567890123456789/?v=10'
+        frames=[json.dumps({'op':2,'d':{'ssrc':123,'streams':[]}}),b'\x1e\x00\xffsynthetic-mls']
+        seen=[]
+        @asynccontextmanager
+        async def connector(destination,**options):
+            seen.append(destination)
+            yield FakeUpstream(frames)
+        relay=Relay({'nonce':'synthetic','socksPort':19885},core=FakeCore(),connector=connector)
+        try:
+            async with serve(relay.handle,'127.0.0.1',0,process_request=relay.validate) as server:
+                url='ws://127.0.0.1:'+str(server.sockets[0].getsockname()[1])+'/relay?'+urlencode({
+                    'nonce':'synthetic','target':target,'sid':'a'*32})
+                async with connect(url,proxy=None,origin='https://discord.com') as client:
+                    for frame in frames:
+                        self.assertEqual(await asyncio.wait_for(client.recv(),2),frame)
+                    self.assertEqual(seen,[target])
+                    self.assertEqual(relay.stats['activeControls'],1)
+                    self.assertIsNone(relay.sessions['a'*32].media)
+        finally:
+            await relay.close()
+
     def test_v10_ready_without_endpoint_waits_for_sfu_update(self):
         self.assertIsNone(ready_target(json.dumps({'op':2,'seq':1,'d':{'ssrc':123,'streams':[]}})))
 

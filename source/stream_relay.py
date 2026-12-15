@@ -29,6 +29,7 @@ from rtp_diagnostics import Sequences
 from tunnel_dns import TunnelDNS
 
 HOST=re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.discord\.media\Z')
+MEDIA_PATH=re.compile(r'/[0-9]{17,20}/\Z')
 GATEWAY_HOST=re.compile(r'gateway(?:-[a-z0-9]+)*\.discord\.gg\Z')
 VERSION=json.loads((Path(__file__).resolve().parent/'version.json').read_text())['version']
 SID=re.compile(r'[a-f0-9]{32}\Z')
@@ -44,8 +45,10 @@ def valid_target(target):
     try:
         u=urlsplit(target)
         return (u.scheme=='wss' and bool(HOST.fullmatch(u.hostname or '')) and u.port in (None,443,2053,2083,2087,2096,8443)
-            and u.path in ('','/') and not u.username and not u.password and not u.fragment
-            and parse_qs(u.query,strict_parsing=True) in ({'v':['8']},{'v':['9']},{'v':['10']}))
+            # Some Discord SFUs scope their connection by channel/session ID.
+            and (u.path in ('','/') or MEDIA_PATH.fullmatch(u.path) is not None)
+            and not u.username and not u.password and not u.fragment
+            and parse_qs(u.query,strict_parsing=True,keep_blank_values=True) in ({'v':['8']},{'v':['9']},{'v':['10']}))
     except (ValueError,TypeError): return False
 
 def request_details(path,nonce):
@@ -432,7 +435,7 @@ class Relay:
         except RuntimeError:loop=None
         event_loop='selector' if isinstance(loop,asyncio.SelectorEventLoop) else 'proactor' if type(loop).__name__=='ProactorEventLoop' else 'other'
         return {'service':'DiscordStreamTunnel','protocolVersion':1,'pid':os.getpid(),'ownerPID':self.owner_pid,'configurationReady':(BASE/'private-core.json').exists(),'coreRunning':self.core.running,
-            'version':VERSION,'buildRevision':'tunnel-dns-fallback-20261206','warmupMs':self.warmup_ms,
+            'version':VERSION,'buildRevision':'channel-scoped-media-20261215','warmupMs':self.warmup_ms,
             'eventLoop':event_loop,'localMediaTransport':self.settings.get('mediaTransport','udp'),
             'keepWarm':bool(self.owner_pid),'lastWarmupAgeSeconds':None if self.warmed_at is None else round(time.monotonic()-self.warmed_at,1),
             'stopping':self.stopping,'coreGeneration':self.generation,

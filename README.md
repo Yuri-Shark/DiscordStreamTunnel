@@ -47,8 +47,8 @@ existente sem pedir novamente o `.conf`.
 Flatpak e Snap não são cobertos.
 
 ```sh
-tar -xzf DiscordStreamTunnel-1.5.11-linux.tar.gz
-cd DiscordStreamTunnel-1.5.11-linux
+tar -xzf DiscordStreamTunnel-1.5.12-linux.tar.gz
+cd DiscordStreamTunnel-1.5.12-linux
 sh instalar.sh
 ```
 
@@ -59,6 +59,30 @@ com seu usuário normal. Instale Vencord pelas [instruções oficiais](https://v
 No Linux, a interface gráfica é opcional: instale `python3-tk` (Ubuntu) ou
 `tk` (CachyOS/Arch) e execute `python3 source/app.py --gui` dentro da pasta
 extraída. A instalação por terminal continua funcionando sem Tk.
+
+## O que mudou na 1.5.12
+
+- Corrige envio e recepção fora do túnel em servidores de mídia como
+  `snam.discord.media` e `enam.discord.media`, que usam um identificador
+  numérico no caminho da conexão (`/<identificador>/`). Antes, o addon
+  aceitava somente `/`, deixando essas sessões na conexão direta.
+- Atualiza a validação no Discord e no auxiliar. Mantém as restrições de
+  domínio, portas, versões, origem e autorização local, e preserva a URI
+  original na conexão TLS. A voz e o Gateway continuam diretos.
+
+A atualização automática é assinada com a chave existente e preserva o
+WireGuard e as preferências. Feche e abra completamente o Discord para buscar
+a atualização; use **Reiniciar e aplicar** no aviso para carregá-la. Na
+atualização manual, extraia o pacote **1.5.12**, feche o Discord e clique em
+**Reparar** no instalador novo. **Atualize transmissor e espectadores.**
+
+No teste local, o envio e a recepção passaram pelo túnel após a correção,
+mas o erro 2012 persistiu com o outro participante ainda sem atualização:
+chegou áudio, sem pacotes de vídeo. A troca de região para USE também manteve
+o formato numérico. Todos os relatos informados vieram de usuários do addon.
+Ainda é necessário validar uma transmissão com os dois lados atualizados;
+esta versão corrige uma incompatibilidade comprovada e não confirma, por si
+só, a resolução de todo erro 2012. Veja [o diagnóstico](docs/ANALISE-CONEXAO.md).
 
 ## O que mudou na 1.5.11
 

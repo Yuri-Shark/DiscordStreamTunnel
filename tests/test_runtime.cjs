@@ -61,6 +61,35 @@ function updatedDiscordTest() {
   console.log('OK: broken Vencord store lookup falls back to loaded exports; v8/9/10 allowed with query restrictions.');
 }
 updatedDiscordTest();
+function channelScopedEndpointTest() {
+  const created=[],listeners=new Set();
+  class NativeSocket {constructor(url){this.url=url;created.push(url);}}
+  const ctx=vm.createContext({WebSocket:NativeSocket,URL,URLSearchParams,Proxy,Reflect,crypto,setTimeout});ctx.window=ctx;
+  const make=context=>({context,state:'RTC_CONNECTED',isStreamSender:()=>false,
+    _socket:{url:'wss://snam.discord.media:443/1234567890123456789/',createWebSocket(){this.webSocket=new ctx.WebSocket(this.url+'?v=10');}}});
+  const receiver=make('stream'),sender=make('stream'),voice=make('default');
+  receiver.isStreamSender=()=>false;sender.isStreamSender=()=>true;
+  const roots={receiver,sender,voice};
+  ctx.Vencord={Webpack:{findStore:()=>({getRTCConnections:()=>roots,addChangeListener:f=>listeners.add(f),removeChangeListener:f=>listeners.delete(f)})}};
+  vm.runInContext(source,ctx);
+  for(const root of [receiver,sender]) {
+    root._socket.createWebSocket();const url=new URL(created.at(-1));
+    assert.equal(url.origin,'ws://127.0.0.1:19884','channel-scoped sender and receiver must use the tunnel');
+    assert.equal(url.searchParams.get('target'),'wss://snam.discord.media:443/1234567890123456789/?v=10');
+    const sid=url.searchParams.get('sid');root._socket.createWebSocket();
+    assert.equal(new URL(created.at(-1)).searchParams.get('sid'),sid);
+  }
+  voice._socket.createWebSocket();assert.equal(created.at(-1),'wss://snam.discord.media:443/1234567890123456789/?v=10');
+  for(const path of ['/channel/','/1234567890123456/','/123456789012345678901/',
+    '/1234567890123456789','//1234567890123456789/','/1234567890123456789/extra/',
+    '/%31'+'2'.repeat(18)+'/','/１２３４５６７８９０１２３４５６７８９/']) {
+    receiver._socket.url='wss://snam.discord.media:443'+path;receiver._socket.createWebSocket();
+    assert.equal(new URL(created.at(-1)).protocol,'wss:',`invalid path must not enter relay: ${path}`);
+  }
+  ctx.__discordProtonStreams.remover();assert.equal(listeners.size,0);
+  console.log('OK: channel-scoped Discord media paths tunnel sender/receiver, preserve resume identity and keep voice direct.');
+}
+channelScopedEndpointTest();
 function videoGuardRecoveryTest() {
   const changes=new Set(),delayed=[],overrides={'2026-08-video-guard':{variantId:1}},remembered=[];
   const stream={constructor:{displayName:'StreamRTCConnectionStore'},getRTCConnections:()=>({}),addChangeListener:f=>changes.add(f),removeChangeListener:f=>changes.delete(f)};

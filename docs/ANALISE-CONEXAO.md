@@ -1,4 +1,56 @@
-# Análise de conexão e recuperação — 1.5.9
+# Análise de conexão e recuperação
+
+## Caminho numérico no servidor de mídia — 15/12/2026, 1.5.12
+
+O relato abrange envio e recepção com erro 2012 em um canal de servidor,
+inclusive entre outras pessoas sem a participação deste computador. Os logs
+locais mostraram conexões `stream` em `snam.discord.media:443` com caminho
+`/<identificador numérico>/`, enquanto o auxiliar aquecido registrava zero
+controles abertos e zero pontes. Outros canais usavam endpoints com caminho
+`/`, já aceito. Isso demonstra uma diferença de formato por sessão; não
+demonstra, isoladamente, defeito na infraestrutura do servidor.
+
+As validações JavaScript e Python recusavam o caminho numérico. O runtime
+mantinha o WebSocket direto; corrigir apenas um dos lados resultaria em HTTP
+400 no relay. Ambos agora aceitam um único segmento ASCII de 17 a 20 dígitos,
+com barras inicial e final, preservando a URI completa para Host, TLS e o
+upstream. Domínio, portas, versões v8/v9/v10, origem e autorização local
+continuam restritos. Parâmetros extras vazios também são rejeitados no Python,
+em concordância com o JavaScript. A voz e o Gateway continuam diretos.
+
+Os testes novos falharam antes da correção: a fábrica JavaScript abria o
+WebSocket direto, e o relay recusava o handshake com HTTP 400. Após a correção,
+passou a suíte de publicação: 133 testes Python, com uma edição opcional
+ausente ignorada, e 11 suítes JavaScript. A cobertura inclui envio/recepção, identidade de Resume,
+handshake local real, URI preservada e frames binários MLS intactos, além de
+caminhos, credenciais, domínios, portas e consultas proibidos.
+
+Validação ao vivo: o TLS desse formato abriu pelo WireGuard existente em
+875 ms, sem Identify ou envio de credenciais Discord. A correção foi aplicada
+com backup à instalação local 1.5.11 e ativada recarregando somente a integração
+e o auxiliar, sem encerrar a chamada de voz. O runtime confirmou envio e
+recepção pelo relay, que passou de zero a dois controles e duas pontes; houve
+UDP nos dois sentidos e nenhuma perda nas filas locais na amostra.
+
+**O erro 2012 persistiu no teste real.** A recepção recebeu RTP de áudio (PT
+120), mas zero pacotes e quadros de vídeo. Os logs nativos também confirmaram
+áudio recebido e vídeo zerado. No envio, o servidor informou zero espectadores
+nessa janela, portanto não há validação do vídeo de saída. Isso delimita a
+correção comprovada ao reconhecimento e tunelamento desse formato; não é uma
+correção confirmada para toda a falha compartilhada no canal.
+
+A conta local pode transmitir, mas não pode gerenciar o canal ou o servidor.
+O usuário informou que um administrador trocou a região Brasil para USE, sem
+resolver a falha. Os logs confirmaram a mudança de `snam.discord.media` para
+`enam.discord.media`, também com caminho numérico, e a conexão corrigida pelo
+relay. O usuário confirmou que todos os relatos vieram de pessoas usando o
+Discord Stream Tunnel; não há comparação com clientes oficiais sem addon.
+
+A atualização dos demais participantes para 1.5.12 foi preparada para testar
+transmissor e espectadores corrigidos. A validação com ambos os lados
+atualizados permanece pendente. O pacote também passou em um teste isolado de
+**Reparar**, migrando 1.5.11 para 1.5.12 e preservando a configuração WireGuard
+e as preferências locais. Nenhuma mensagem foi enviada a participantes.
 
 ## Isolamento da conexão principal e várias telas — 1.5.9
 

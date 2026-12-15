@@ -128,7 +128,9 @@
     try {
       const u = new URL(target);
       return u.protocol === 'wss:' && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.discord\.media$/.test(u.hostname)
-        && portAllowed.has(u.port) && ['', '/'].includes(u.pathname) && !u.username && !u.password && !u.hash
+        // Channel-scoped SFUs (for example snam) include a numeric ID in the path.
+        && portAllowed.has(u.port) && (['', '/'].includes(u.pathname) || /^\/[0-9]{17,20}\/$/.test(u.pathname))
+        && !u.username && !u.password && !u.hash
         && [...u.searchParams.keys()].length === 1 && ['8', '9', '10'].includes(u.searchParams.get('v'));
     } catch { return false; }
   }
